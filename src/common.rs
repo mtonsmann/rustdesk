@@ -2522,6 +2522,12 @@ pub fn load_custom_client() {
     if crate::forwarded_microphone::host_build() {
         *config::APP_NAME.write().unwrap() = "RustDeskAudio".into();
     }
+    // Match the registered rustdesk-audio:// scheme. The fork is updated
+    // through Apple distribution, never the stock RustDesk update service.
+    #[cfg(target_os = "ios")]
+    {
+        *config::APP_NAME.write().unwrap() = "RustDesk-Audio".into();
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
