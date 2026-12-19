@@ -12,5 +12,9 @@ archive=flutter/build/ios/archive/Runner.xcarchive
 app="$archive/Products/Applications/Runner.app"
 plutil -extract NSMicrophoneUsageDescription raw "$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = io.github.mtonsmann.rustdesk.audio
+test "$(plutil -extract CFBundleURLTypes raw "$app/Info.plist")" = 1
+test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes raw "$app/Info.plist")" = 1
+test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$app/Info.plist")" = rustdesk-audio
+test "$(plutil -extract MinimumOSVersion raw "$app/Info.plist")" = "$IPHONEOS_DEPLOYMENT_TARGET"
 ditto -c -k --keepParent "$archive" build/ipad-audio/RustDesk-iPad-unsigned.zip
 python3 scripts/ipad-audio/privacy/verify.py "$app"

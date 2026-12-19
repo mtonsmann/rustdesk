@@ -56,11 +56,16 @@ case "${1:-build}" in
       "$runner/Configs/AppInfo.xcconfig"
     sed -i.bak 's/customModule="RustDesk"/customModule="RustDeskAudio"/g' "$runner/Base.lproj/MainMenu.xib"
     plutil -replace CFBundleURLTypes.0.CFBundleURLName -string "$bundle" "$runner/Info.plist"
-    plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string rustdeskaudio "$runner/Info.plist"
+    # Replacing index 0 can insert the new scheme and leave rustdesk:// at
+    # index 1. Only the installed fallback should claim the original scheme.
+    plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes -json '["rustdeskaudio"]' "$runner/Info.plist"
     (cd flutter && FLUTTER_XCODE_ARCHS=arm64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES \
       flutter build macos --release --no-pub)
     app=flutter/build/macos/Build/Products/Release/RustDeskAudio.app
     test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$bundle"
+    test "$(plutil -extract CFBundleURLTypes raw "$app/Contents/Info.plist")" = 1
+    test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes raw "$app/Contents/Info.plist")" = 1
+    test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$app/Contents/Info.plist")" = rustdeskaudio
     test -x "$app/Contents/MacOS/RustDeskAudio"
     cp target/release/service "$app/Contents/MacOS/"
     codesign --force --sign - --timestamp=none "$app/Contents/MacOS/service"
