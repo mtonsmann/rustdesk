@@ -1,0 +1,20 @@
+--- portfile.cmake
++++ portfile.cmake
+@@ -217,7 +217,16 @@
+         if(VCPKG_TARGET_ARCHITECTURE STREQUAL arm)
+             set(LIBVPX_TARGET "armv7-darwin-gcc")
+         elseif(VCPKG_TARGET_ARCHITECTURE STREQUAL arm64)
+-            set(LIBVPX_TARGET "arm64-darwin-gcc")
++            # arm64-darwin-gcc hardcodes the iphoneos SDK in configure.sh.
++            set(LIBVPX_TARGET "generic-gnu")
++            unset(AS_NASM)
++            execute_process(COMMAND xcrun --sdk iphonesimulator --show-sdk-path
++                OUTPUT_VARIABLE sdk OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
++            set(flags "--target=arm64-apple-ios15.0-simulator -isysroot ${sdk}")
++            set(ENV{CFLAGS} "${flags}")
++            set(ENV{CXXFLAGS} "${flags}")
++            set(ENV{LDFLAGS} "${flags}")
++            set(ENV{LD} "${VCPKG_DETECTED_CMAKE_C_COMPILER}")
+         else()
+             message(FATAL_ERROR "libvpx does not support architecture ${VCPKG_TARGET_ARCHITECTURE} on iOS")
+         endif()

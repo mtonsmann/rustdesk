@@ -1,0 +1,141 @@
+name: iPad audio
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [all, mac, ios, simulator, capture, widgets]
+        default: all
+  push:
+    branches:
+      - ipad-audio-check/all
+      - ipad-audio-check/mac
+      - ipad-audio-check/ios
+      - ipad-audio-check/simulator
+      - ipad-audio-check/capture
+      - ipad-audio-check/widgets
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  apple:
+    runs-on: macos-26
+    timeout-minutes: 110
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON((inputs.target == 'all' || endsWith(github.ref, '/all')) && '["mac","ios","simulator","capture","widgets"]' || format('["{0}"]', inputs.target || (endsWith(github.ref, '/mac') && 'mac') || (endsWith(github.ref, '/ios') && 'ios') || (endsWith(github.ref, '/simulator') && 'simulator') || (endsWith(github.ref, '/capture') && 'capture') || 'widgets')) }}
+    env:
+      VCPKG_DISABLE_METRICS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Check simulator microphone and stop
+        if: matrix.target == 'capture'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scripts/ipad-audio/ci-audio.sh
+          device=$(xcrun simctl create 'RustDesk microphone' 'iPad Pro (12.9-inch) (5th generation)')
+          trap 'xcrun simctl delete "$device"' EXIT
+          bash scripts/ipad-audio/test-capture/run.sh "$device"
+      - name: Restore verified Flutter bridge
+        if: matrix.target != 'capture'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ipad-audio/bridge.sh "${{ matrix.target }}"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        if: matrix.target != 'capture'
+        with:
+          channel: stable
+          flutter-version: ${{ matrix.target == 'mac' && '3.44.9' || '3.24.5' }}
+      - name: Prepare Flutter and platform dependencies
+        if: matrix.target != 'capture'
+        run: |
+          if [[ "${{ matrix.target }}" == mac ]]; then
+            flutter config --no-enable-swift-package-manager
+            brew install gnu-sed
+            PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+            export PATH
+            bash .github/patches/apply_flutter_3.44_source_patches.sh
+            sed -i "s/platform :osx, '.*'/platform :osx, '12.3'/" flutter/macos/Podfile
+            sed -i 's/osx_minimum_system_version = ".*"/osx_minimum_system_version = "12.3"/' Cargo.toml
+            sed -i 's/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = 12.3;/' flutter/macos/Runner.xcodeproj/project.pbxproj
+          else
+            git -C "$FLUTTER_ROOT" apply "$PWD/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+          fi
+          (cd flutter && flutter pub get --enforce-lockfile)
+      - name: Test remote session controls
+        if: matrix.target == 'widgets'
+        working-directory: flutter
+        run: flutter test --timeout 60s test/forwarded_microphone_test.dart
+      - name: Prepare compiler dependencies
+        if: matrix.target != 'widgets' && matrix.target != 'capture'
+        run: |
+          brew install nasm yasm autoconf automake libtool pkg-config
+          xcodebuild -version
+          df -h .
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        if: matrix.target != 'widgets' && matrix.target != 'capture'
+        with:
+          toolchain: "1.81.0"
+          targets: ${{ matrix.target == 'mac' && 'aarch64-apple-darwin' || matrix.target == 'ios' && 'aarch64-apple-ios' || 'aarch64-apple-ios-sim' }}
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        if: matrix.target != 'widgets' && matrix.target != 'capture'
+        with:
+          vcpkgGitCommitId: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          doNotCache: true
+      - name: Restore native packages
+        if: matrix.target != 'widgets' && matrix.target != 'capture'
+        id: packages
+        uses: ./.github/actions/vcpkg-cache-restore
+        with:
+          name: ipad-audio-${{ matrix.target }}
+      - name: Build native packages
+        if: matrix.target == 'mac' || matrix.target == 'ios'
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.packages.outputs.binary-sources }}
+        run: |
+          "$VCPKG_ROOT/vcpkg" install --triplet "${{ matrix.target == 'mac' && 'arm64-osx' || 'arm64-ios' }}" \
+            --x-install-root="$VCPKG_ROOT/installed" --clean-buildtrees-after-build
+      - name: Launch on iPad Simulator
+        if: matrix.target == 'simulator'
+        env:
+          VCPKG_BINARY_SOURCES: ${{ steps.packages.outputs.binary-sources }}
+        run: scripts/ipad-audio/simulator.sh
+      - name: Cache native packages
+        if: always() && steps.packages.outcome == 'success'
+        uses: ./.github/actions/vcpkg-cache-save
+        with:
+          name: ipad-audio-${{ matrix.target }}
+      - name: Archive iPad device build
+        if: matrix.target == 'ios'
+        run: scripts/ipad-audio/device.sh
+      - name: Package Apple Silicon host
+        if: matrix.target == 'mac'
+        run: scripts/ipad-audio/mac.sh build
+      - name: Save unsigned build or simulator evidence
+        if: always() && matrix.target != 'widgets' && matrix.target != 'capture'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rustdesk-${{ matrix.target }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            build/ipad-audio/RustDesk-*.zip
+            build/ipad-audio/simulator.png
+      - name: Test the audio protocol and BlackHole loopback
+        if: matrix.target == 'mac'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          scripts/ipad-audio/mac.sh test
+          scripts/ipad-audio/ci-audio.sh
+          scripts/ipad-audio/mac.sh loopback
