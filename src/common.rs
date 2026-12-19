@@ -2516,6 +2516,12 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
 }
 
 pub fn load_custom_client() {
+    // Keep the side-by-side audio host's config, IPC and service names
+    // separate from the existing remote-access installation.
+    #[cfg(target_os = "macos")]
+    if crate::forwarded_microphone::host_build() {
+        *config::APP_NAME.write().unwrap() = "RustDeskAudio".into();
+    }
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());

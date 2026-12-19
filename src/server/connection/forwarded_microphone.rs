@@ -18,9 +18,7 @@ use std::time::{Duration, Instant};
 const ALL: u32 = u16::MAX as u32;
 static ROUTE: Semaphore = Semaphore::const_new(ALL as usize);
 
-pub(super) fn supported() -> bool {
-    cfg!(feature = "screencapturekit") && option_env!("RUSTDESK_AUDIO_EXCLUDES_SELF") == Some("1")
-}
+pub(super) use crate::forwarded_microphone::host_build as supported;
 
 #[derive(Default)]
 pub(super) struct Host {

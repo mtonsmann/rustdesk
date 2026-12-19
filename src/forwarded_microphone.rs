@@ -4,6 +4,11 @@ use std::net::{IpAddr, SocketAddr};
 
 pub(crate) const CAPABILITY: &str = "forwarded_microphone";
 
+#[cfg(target_os = "macos")]
+pub(crate) fn host_build() -> bool {
+    cfg!(feature = "screencapturekit") && option_env!("RUSTDESK_AUDIO_EXCLUDES_SELF") == Some("1")
+}
+
 pub(crate) fn message(request_id: i64, body: Union) -> Message {
     let mut msg = Message::new();
     msg.set_forwarded_microphone(ForwardedMicrophone {

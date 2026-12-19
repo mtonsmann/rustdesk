@@ -43,8 +43,30 @@ export RUSTDESK_AUDIO_EXCLUDES_SELF=1
 case "${1:-build}" in
   build)
     cargo --config "$config" build --locked --release --features "$features"
-    ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit --skip-cargo
-    ditto -c -k --keepParent flutter/build/macos/Build/Products/Release/RustDesk.app "$out/RustDesk-Mac.zip"
+    cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib
+    # The stock app is the fallback for a remote installation. Use its Flutter
+    # build recipe with a separate executable, app ID and URL scheme.
+    bundle=io.github.mtonsmann.audio.host
+    project=flutter/macos/Runner.xcodeproj
+    runner=flutter/macos/Runner
+    sed -i.bak -e 's/RustDesk\.app/RustDeskAudio.app/g' -e "s/com\.carriez\.rustdesk/$bundle/g" \
+      "$project/project.pbxproj" "$project/xcshareddata/xcschemes/Runner.xcscheme"
+    sed -i.bak -e 's/^PRODUCT_NAME = RustDesk$/PRODUCT_NAME = RustDeskAudio/' \
+      -e "s/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = $bundle/" \
+      "$runner/Configs/AppInfo.xcconfig"
+    sed -i.bak 's/customModule="RustDesk"/customModule="RustDeskAudio"/g' "$runner/Base.lproj/MainMenu.xib"
+    plutil -replace CFBundleURLTypes.0.CFBundleURLName -string "$bundle" "$runner/Info.plist"
+    plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string rustdeskaudio "$runner/Info.plist"
+    (cd flutter && FLUTTER_XCODE_ARCHS=arm64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES \
+      flutter build macos --release --no-pub)
+    app=flutter/build/macos/Build/Products/Release/RustDeskAudio.app
+    test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$bundle"
+    test -x "$app/Contents/MacOS/RustDeskAudio"
+    cp target/release/service "$app/Contents/MacOS/"
+    codesign --force --sign - --timestamp=none "$app/Contents/MacOS/service"
+    codesign --force --sign - --timestamp=none --entitlements "$runner/Release.entitlements" "$app"
+    codesign --verify --deep --strict "$app"
+    ditto -c -k --keepParent "$app" "$out/RustDesk-Mac.zip"
     ;;
   test)
     cargo --config "$config" test --locked --release --lib --features "$features" forwarded_microphone
