@@ -50,6 +50,9 @@ echo 'ARCHS[sdk=iphonesimulator*] = arm64' > "$deps/simulator.xcconfig"
 app="$PWD/flutter/build/ios/iphonesimulator/Runner.app"
 bundle=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 plutil -extract NSMicrophoneUsageDescription raw "$app/Info.plist"
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  ditto -c -k --keepParent "$app" "$out/RustDesk-iPad-simulator.zip"
+fi
 
 # A dedicated simulator keeps test screenshots free of existing peers.
 device=$(xcrun simctl create 'RustDesk audio test' 'iPad Pro (12.9-inch) (5th generation)')

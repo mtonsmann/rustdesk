@@ -20,7 +20,7 @@ The workflow calls the project's [standard bridge job](../.github/workflows/brid
 | --- | --- |
 | `rustdesk-mac` | `RustDesk-Mac.zip` contains a separate, locally ad hoc signed `RustDeskAudio.app` for Apple Silicon. No Apple Developer ID or notarization is included. |
 | `rustdesk-ios` | `RustDesk-iPad-unsigned.zip` contains `Runner.xcarchive` for a physical device. Apple signing is still needed. |
-| `rustdesk-simulator` | A screenshot from a clean iPad Pro simulator. Simulator builds use software video decoding. The physical build keeps hardware video decoding. |
+| `rustdesk-simulator` | A debug app for an Apple Silicon iPad simulator and a launch screenshot. Simulator builds use software video decoding. The physical build keeps hardware video decoding. |
 
 The host build uses [the CPAL revision pinned by RustDesk](https://github.com/rustdesk-org/cpal/blob/3361bd6aa877e110f6df6cd98dc7c7f6427cb79b/src/host/screencapturekit/mod.rs#L214). The build copies that revision into a private build directory and enables [excludesCurrentProcessAudio](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/excludescurrentprocessaudio) to keep its own microphone output out of the return stream. It checks Cargo's selected source before enabling the capability. This follows the audio isolation finding in [Remote Display #37](https://github.com/p-aq/remotedisplay/pull/37). A generic upstream build lacks that protection, so it does not offer the host capability.
 
@@ -40,7 +40,7 @@ The [open microphone PR #16474](https://github.com/rustdesk/rustdesk/pull/16474)
 
 - A capable Mac advertises `forwarded_microphone = 1` in desktop peer info. Older clients ignore this extra JSON key. Older hosts omit it, so newer iPads send no microphone messages.
 - A local tap sends a fresh request ID in protocol field 41001. The Mac requires a normally authenticated remote desktop, control and audio permissions, host opt-in, an eligible transport, System Sound, no active voice call and an exclusive virtual output. The Mac acknowledges only after a Core Audio callback runs.
-- Only the matching acknowledgement can start the iPad's microphone permission request and engine. The iPad converts audio to 48 kHz mono and sends 20 ms Opus frames over the existing desktop stream. The Mac decodes them to both BlackHole channels. A bounded queue and 60 ms startup buffer absorb irregular tap delivery.
+- Only the matching acknowledgement can start the iPad's microphone permission request and engine. The iPad selects the first microphone channel to exclude echo references, converts to 48 kHz mono and sends 20 ms Opus frames over the existing desktop stream. The Mac decodes them to both BlackHole channels. A bounded queue and 60 ms startup buffer absorb irregular tap delivery.
 - Tapping Stop invalidates the capture request before the network queue drains. A write already in flight or samples already rendered can finish. New callbacks cannot restart the request. A missing signal, revoked permission or changed audio route ends sharing. Mac voice calls and virtual microphone sessions cannot use the same input at once.
 - The iPad can still mute return sound independently. No new port, separate relay or public microphone endpoint is added. The forwarding code keeps audio in memory.
 
