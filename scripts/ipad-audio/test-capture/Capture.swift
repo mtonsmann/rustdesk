@@ -14,7 +14,15 @@ public func capturePCM(_ request: Int64, _ samples: UnsafePointer<Float>, _ coun
   let cycles = zip(input, input.dropFirst()).filter { $0.0 <= 0 && $0.1 > 0 }.count
   let frequency = Double(cycles) * 48_000 / Double(count)
   let rms = sqrt(input.reduce(0.0) { $0 + Double($1 * $1) } / Double(count))
-  DispatchQueue.main.async { Capture.measured(frequency, rms) }
+  // Measure the separate 1,200 Hz playback tone's share of microphone power.
+  var sine = 0.0, cosine = 0.0
+  for (i, value) in input.enumerated() {
+    let phase = 2 * Double.pi * Double(i) / 40
+    sine += Double(value) * sin(phase)
+    cosine += Double(value) * cos(phase)
+  }
+  let leakage = rms > 0 ? 2 * (sine * sine + cosine * cosine) / pow(Double(count) * rms, 2) : 0
+  DispatchQueue.main.async { Capture.measured(frequency, rms, leakage) }
 }
 
 @main @MainActor
@@ -23,32 +31,55 @@ private struct Capture: App {
   private static var started = false
   private static var callbacks = 0
   private static var stopping = false
+  private static var firstMicFrame: UInt64?
 
   var body: some Scene {
     WindowGroup {
       Text("Checking microphone forwarding").task(id: phase) {
         guard phase == .active, !Self.started else { return }
         Self.started = true
-        startForwardedMicrophone(42)
+        do {
+          try AVAudioSession.sharedInstance().setCategory(.ambient)
+        } catch {
+          Self.finish("FAIL setting playback category: \(error)")
+        }
+        let status = start_playback()
+        guard status == 0 else { Self.finish("FAIL RemoteIO startup: \(status)") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+          guard playback_frames() > 4_800 else { Self.finish("FAIL no playback before capture") }
+          startForwardedMicrophone(42)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) {
-          Self.finish("FAIL no 660 Hz input in \(Self.callbacks) callbacks")
+          Self.finish("FAIL no sustained duplex audio, \(Self.callbacks) mic callbacks, \(playback_frames()) output frames")
         }
       }
     }
   }
 
-  static func measured(_ frequency: Double, _ rms: Double) {
+  static func measured(_ frequency: Double, _ rms: Double, _ leakage: Double) {
     callbacks += 1
-    guard !stopping, abs(frequency - 660) < 25, rms > 0.001 else { return }
+    guard !stopping, rms > 0.001 else { return }
+    guard leakage < 0.05 else { finish("FAIL playback leaked into microphone: \(leakage)") }
+    guard abs(frequency - 660) < 25 else { return }
+    guard let first = firstMicFrame else {
+      firstMicFrame = playback_frames()
+      return
+    }
+    let during = playback_frames() - first
+    guard during >= 9_600 else { return }
     stopping = true
     stopForwardedMicrophone(42)
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
       let stopped = callbacks
+      let restored = playback_frames()
       DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
         guard stopped == callbacks, AVAudioSession.sharedInstance().category == .ambient else {
           finish("FAIL microphone did not stop and restore playback")
         }
-        finish("PASS \(frequency) Hz, RMS \(rms), stopped after \(callbacks) callbacks")
+        let after = playback_frames() - restored
+        guard after >= 24_000 else { finish("FAIL playback stalled after mic stop: \(after) frames") }
+        finish("PASS \(frequency) Hz, RMS \(rms), stopped after \(callbacks) callbacks, " +
+               "RemoteIO rendered \(during) frames during capture and \(after) after stop")
       }
     }
   }

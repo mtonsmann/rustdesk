@@ -28,14 +28,20 @@ with open(sys.argv[1], "wb") as output:
 PY
 echo '#include <stdint.h>' > "$tmp/Callbacks.h"
 grep '^void rd_ipad_mic_' "$runner/Runner-Bridging-Header.h" >> "$tmp/Callbacks.h"
+echo 'int32_t start_playback(void); uint64_t playback_frames(void);' >> "$tmp/Callbacks.h"
+xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -O2 -c Playback.c -o "$tmp/Playback.o"
 xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios15.0-simulator -parse-as-library \
-  -import-objc-header "$tmp/Callbacks.h" "$runner/ForwardedMicrophone.swift" Capture.swift -o "$app/Capture"
+  -import-objc-header "$tmp/Callbacks.h" "$runner/ForwardedMicrophone.swift" Capture.swift \
+  "$tmp/Playback.o" -framework AudioToolbox -o "$app/Capture"
 
 [[ $(SwitchAudioSource -c -t input) == 'BlackHole 2ch' ]] || {
   echo 'Select BlackHole 2ch as the test runner input before booting the simulator.' >&2
   exit 1
 }
 uid=$(SwitchAudioSource -c -t input -f json | python3 -c 'import json,sys; print(json.load(sys.stdin)["uid"])')
+output=$(SwitchAudioSource -c -t output)
+echo "Playing 1,200 Hz through $output while recording 660 Hz from BlackHole 2ch"
+[[ "$output" != 'BlackHole 2ch' ]]
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 xcrun simctl privacy "$device" grant microphone "$bundle"
