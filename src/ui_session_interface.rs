@@ -1800,6 +1800,10 @@ impl<T: InvokeUiSession> Interface for Session<T> {
 
     fn send(&self, data: Data) {
         if let Some(sender) = self.sender.read().unwrap().as_ref() {
+            #[cfg(target_os = "ios")]
+            if matches!(data, Data::Close | Data::ForwardMicrophone(false)) {
+                crate::client::io_loop::cancel_forwarded_microphone(sender);
+            }
             sender.send(data).ok();
         }
     }

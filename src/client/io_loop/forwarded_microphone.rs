@@ -33,14 +33,32 @@ pub(super) struct Request {
     last_input: Instant,
 }
 
+fn stop_if(matches: impl FnOnce(&Input) -> bool) {
+    let mut slot = INPUT.lock().unwrap();
+    if let Some(input) = slot.as_ref().filter(|input| matches(input)) {
+        // Swift tears down only this ID, on the main queue.
+        unsafe { rd_ipad_mic_stop(input.id) };
+        *slot = None;
+    }
+}
+
+fn still_sharing(id: i64) -> bool {
+    INPUT
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|input| input.id == id)
+}
+
+// Stop capture directly from the UI even if the IO loop is stalled sending
+// data. A closing session must never stop another session's microphone.
+pub(crate) fn cancel_for(sender: &UnboundedSender<Data>) {
+    stop_if(|input| input.tx.same_channel(sender));
+}
+
 impl Drop for Request {
     fn drop(&mut self) {
-        let mut slot = INPUT.lock().unwrap();
-        if slot.as_ref().is_some_and(|input| input.id == self.id) {
-            *slot = None;
-            // Swift tears down only this ID, on the main queue.
-            unsafe { rd_ipad_mic_stop(self.id) };
-        }
+        stop_if(|input| input.id == self.id);
     }
 }
 
@@ -72,7 +90,7 @@ unsafe extern "C" fn rd_ipad_mic_pcm(id: i64, samples: *const f32, count: i32) {
 
 #[no_mangle]
 unsafe extern "C" fn rd_ipad_mic_failure(id: i64, description: *const c_char) {
-    let Ok(slot) = INPUT.lock() else { return };
+    let Ok(mut slot) = INPUT.lock() else { return };
     let Some(input) = slot.as_ref().filter(|input| input.id == id) else {
         return;
     };
@@ -91,25 +109,40 @@ unsafe extern "C" fn rd_ipad_mic_failure(id: i64, description: *const c_char) {
     {
         log::trace!("Microphone session already closed");
     }
+    *slot = None;
 }
 
 impl Request {
-    fn capture(&mut self, tx: UnboundedSender<Data>) -> Result<(), &'static str> {
-        if self.encoder.is_some() {
-            return Ok(());
-        }
+    fn reserve(tx: UnboundedSender<Data>) -> Option<Self> {
         let mut slot = INPUT.lock().unwrap();
         if slot.is_some() {
-            return Err("Another session is using this microphone.");
+            return None;
         }
-        self.encoder =
-            Some(Encoder::new().map_err(|_| "Could not create the microphone encoder.")?);
-        self.last_input = Instant::now();
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         *slot = Some(Input {
-            id: self.id,
+            id,
             tx,
             samples: Vec::with_capacity(MAX_SAMPLES),
         });
+        Some(Self {
+            id,
+            encoder: None,
+            active: false,
+            last_input: Instant::now(),
+        })
+    }
+
+    fn capture(&mut self) -> Result<(), &'static str> {
+        if self.encoder.is_some() {
+            return Ok(());
+        }
+        let encoder = Encoder::new().map_err(|_| "Could not create the microphone encoder.")?;
+        let slot = INPUT.lock().unwrap();
+        if !slot.as_ref().is_some_and(|input| input.id == self.id) {
+            return Err(""); // Already cancelled while waiting for the Mac.
+        }
+        self.encoder = Some(encoder);
+        self.last_input = Instant::now();
         // Only run after a matching host acknowledgement of a local, explicit start.
         unsafe { rd_ipad_mic_start(self.id) };
         Ok(())
@@ -171,13 +204,13 @@ impl<T: InvokeUiSession> Remote<T> {
             );
             return;
         }
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        self.microphone = Some(Request {
-            id,
-            encoder: None,
-            active: false,
-            last_input: Instant::now(),
-        });
+        let Some(request) = Request::reserve(self.sender.clone()) else {
+            self.handler
+                .on_forwarded_microphone("error", "Another session is using this microphone.");
+            return;
+        };
+        let id = request.id;
+        self.microphone = Some(request);
         self.handler.on_forwarded_microphone("pending", "");
         if peer.send(&message(id, Union::Start(true))).await.is_err() {
             self.clear_microphone("Could not reach the Mac.");
@@ -198,7 +231,7 @@ impl<T: InvokeUiSession> Remote<T> {
         };
         match packet.union {
             Some(Union::Ready(true)) => {
-                if let Err(reason) = request.capture(self.sender.clone()) {
+                if let Err(reason) = request.capture() {
                     self.stop_microphone(peer, reason).await;
                 }
             }
@@ -239,11 +272,16 @@ impl<T: InvokeUiSession> Remote<T> {
         };
         request.last_input = Instant::now();
         for packet in packets {
-            if peer.send(&packet).await.is_err() {
+            if !still_sharing(id) {
+                return true;
+            }
+            let result =
+                hbb_common::tokio::time::timeout(Duration::from_secs(5), peer.send(&packet)).await;
+            if !matches!(result, Ok(Ok(()))) {
                 self.clear_microphone("The microphone connection was lost.");
                 return false;
             }
-            if !request.active {
+            if !request.active && still_sharing(id) {
                 request.active = true;
                 self.handler.on_forwarded_microphone("active", "");
             }

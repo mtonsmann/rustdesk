@@ -127,13 +127,12 @@ impl Connection<'_> {
                 self.send(message(id, reply)).await;
             }
             Some(Union::Opus(data)) => {
-                let permitted = self.audio && self.peer_keyboard_enabled();
+                let permission = self.microphone_permission();
                 let Some(session) = self.microphone.session.as_mut().filter(|s| s.id == id) else {
                     return;
                 };
-                if !permitted {
-                    self.end_microphone("The Mac revoked control or audio permission.".into())
-                        .await;
+                if let Err(reason) = permission {
+                    self.end_microphone(reason.into()).await;
                 } else if let Err(error) = session.sink.send(&data) {
                     self.end_microphone(error).await;
                 } else {

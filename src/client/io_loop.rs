@@ -73,6 +73,8 @@ use std::{
 
 #[cfg(target_os = "ios")]
 mod forwarded_microphone;
+#[cfg(target_os = "ios")]
+pub(crate) use forwarded_microphone::cancel_for as cancel_forwarded_microphone;
 
 pub struct Remote<T: InvokeUiSession> {
     handler: Session<T>,
