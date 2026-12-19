@@ -19,7 +19,16 @@ permissions:
   actions: read
 
 jobs:
+  # Generate the native bridge using the project's pinned CI toolchains.
+  # Artifacts from upstream nightlies expire within a day.
+  bridge:
+    if: inputs.target != 'capture' && !endsWith(github.ref, '/capture')
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
   apple:
+    needs: bridge
+    if: ${{ !cancelled() && !failure() }}
     runs-on: macos-26
     timeout-minutes: 110
     strategy:
@@ -46,11 +55,12 @@ jobs:
           device=$(xcrun simctl create 'RustDesk microphone' 'iPad Pro (12.9-inch) (5th generation)')
           trap 'xcrun simctl delete "$device"' EXIT
           bash scripts/ipad-audio/test-capture/run.sh "$device"
-      - name: Restore verified Flutter bridge
+      - name: Restore this run's Flutter bridge
         if: matrix.target != 'capture'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ipad-audio/bridge.sh "${{ matrix.target }}"
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: ${{ matrix.target == 'mac' && 'bridge-artifact-flutter-3.44' || 'bridge-artifact' }}
+          path: ./
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         if: matrix.target != 'capture'
         with:
