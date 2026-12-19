@@ -30,7 +30,10 @@ const RATE: u32 = 48_000;
 const FRAME: usize = 960;
 const MAX_PACKET: usize = 1_275;
 // AVAudioEngine may deliver multiple 20 ms frames in each tap.
-const CAPACITY: usize = 12;
+const PACKET_CAPACITY: usize = 12;
+// An ordered stream can release several taps together after a network stall.
+// Extra space for decoded frames does not delay the first write.
+const PCM_CAPACITY: usize = 20;
 const ROUTE_CHECK: Duration = Duration::from_secs(1);
 
 pub(crate) struct MicrophoneSink {
@@ -40,7 +43,7 @@ pub(crate) struct MicrophoneSink {
 
 impl MicrophoneSink {
     pub(crate) async fn open() -> Result<Self, String> {
-        let (packets, receiver) = mpsc::sync_channel(CAPACITY);
+        let (packets, receiver) = mpsc::sync_channel(PACKET_CAPACITY);
         let (ready, started) = oneshot::channel();
         let sink = Self {
             packets,
@@ -129,6 +132,24 @@ fn decode(decoder: &mut Decoder, packet: &[u8]) -> ResultType<[f32; FRAME * 2]> 
     Ok(std::array::from_fn(|i| mono[i / 2]))
 }
 
+fn playback() -> ResultType<(AudioBuffer, AudioPlaybackWriter)> {
+    let pcm = AudioBuffer(
+        Arc::new(Mutex::new(ringbuf::HeapRb::new(FRAME * 2 * PCM_CAPACITY))),
+        RATE as usize * 2,
+        [0; 30],
+        Default::default(),
+    );
+    let writer = AudioPlaybackWriter::new(
+        AudioPlaybackConfig {
+            sample_rate: RATE,
+            channels: 2,
+        },
+        pcm.0.clone(),
+        pcm.3.clone(),
+    )?;
+    Ok((pcm, writer))
+}
+
 fn play(
     active: &Arc<AtomicBool>,
     packets: mpsc::Receiver<Vec<u8>>,
@@ -144,20 +165,7 @@ fn play(
         buffer_size: BufferSize::Default,
     };
     let mut decoder = Decoder::new(RATE, Mono)?;
-    let pcm = AudioBuffer(
-        Arc::new(Mutex::new(ringbuf::HeapRb::new(FRAME * 2 * CAPACITY))),
-        RATE as usize * 2,
-        [0; 30],
-        Default::default(),
-    );
-    let mut writer = AudioPlaybackWriter::new(
-        AudioPlaybackConfig {
-            sample_rate: RATE,
-            channels: 2,
-        },
-        pcm.0.clone(),
-        pcm.3.clone(),
-    )?;
+    let (pcm, mut writer) = playback()?;
     let status = writer.status.clone();
     let running = active.clone();
     let on_failure = active.clone();
@@ -220,6 +228,20 @@ mod tests {
 
     fn tone() -> [f32; FRAME] {
         std::array::from_fn(|i| (TAU * 1_000.0 * i as f32 / RATE as f32).sin() * 0.15)
+    }
+
+    #[test]
+    fn microphone_keeps_speech_in_order_after_a_stalled_burst() {
+        let (pcm, mut writer) = playback().unwrap();
+        // Three 120 ms taps arrive together. Sample beyond each de-click ramp.
+        for i in 1..=18 {
+            pcm.append_pcm2(&[i as f32 / 32.; FRAME * 2]);
+        }
+        for i in 1..=18 {
+            let mut out = [0.; FRAME * 2];
+            writer.write_output(&mut out);
+            assert_eq!(out[FRAME], i as f32 / 32.);
+        }
     }
 
     #[test]
