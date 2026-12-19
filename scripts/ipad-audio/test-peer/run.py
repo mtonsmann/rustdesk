@@ -128,8 +128,14 @@ def legacy_client(path, app, port, password):
     prefs = home(path, app.name, port)
     # On macOS the second invocation delivers the CLI request to the main window.
     with launch(path, [app, "--no-server"]) as gui:
-        wait_for(gui, lambda: any(Path("/tmp").glob("RustDesk*/ipc_url")),
-                 "official client's URL listener")
+        def url_listener():
+            # The prior server may have left a socket file. Check this process.
+            files = subprocess.run(
+                ["lsof", "-nP", "-a", "-p", str(gui.pid), "-U", "-Fn"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            return any(line.endswith(b"/tmp/RustDesk/ipc_url")
+                       for line in files.stdout.splitlines())
+        wait_for(gui, url_listener, "official client's URL listener")
         with launch(path, [app, "--connect", f"127.0.0.1:{port}", "--password", password]):
             def peer_saved():
                 # Only an accepted LoginResponse with PeerInfo populates info.platform.
@@ -137,6 +143,14 @@ def legacy_client(path, app, port, password):
                                      peer.read_text(), re.I)
                            for peer in (prefs / "peers").glob("*.toml"))
             wait_for(gui, peer_saved, "official client's authenticated Mac peer")
+
+
+def progress(output):
+    # Only surface literal test milestones and assertion line numbers.
+    markers = re.findall(rb"PEER_TEST=(connected|login|accepted|capable|ready|stop)\b", output)
+    line = re.search(rb"client\.rs:(\d+):", output)
+    stage = " after " + markers[-1].decode() if markers else ""
+    return stage + (" at client.rs:" + line[1].decode() if line else "")
 
 
 def run_case(path, mode, official, fork, binary):
@@ -161,13 +175,11 @@ def run_case(path, mode, official, fork, binary):
                     RUSTDESK_PEER_PORT=str(port), RUSTDESK_PEER_TEST=mode) as peer:
             try:
                 output, _ = peer.communicate((password + "\n").encode(), timeout=45)
-            except subprocess.TimeoutExpired:
-                raise RuntimeError("Timed out waiting for the peer test") from None
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError("Peer test timed out" + progress(error.output or b"")) from None
             if peer.returncode or b"1 passed" not in output:
                 # Never publish app logs, IDs, login material, or peer messages.
-                line = re.search(rb"client.rs:(\d+):", output)
-                location = " at client.rs:" + line[1].decode() if line else ""
-                raise RuntimeError(f"Peer test failed ({peer.returncode}){location}")
+                raise RuntimeError(f"Peer test failed ({peer.returncode})" + progress(output))
 
 
 def main():

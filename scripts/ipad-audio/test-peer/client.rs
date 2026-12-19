@@ -58,6 +58,7 @@ async fn microphone_reply(peer: &mut Stream, id: i64) -> Union {
 }
 
 async fn send_tone(peer: &mut Stream, id: i64) {
+    eprintln!("PEER_TEST=ready");
     let device = CoreAudioHost::new()
         .unwrap()
         .devices()
@@ -96,6 +97,7 @@ async fn send_tone(peer: &mut Stream, id: i64) {
         .await
         .unwrap();
     assert!(matches!(microphone_reply(peer, id).await, Union::Stop(s) if s.is_empty()));
+    eprintln!("PEER_TEST=stop");
     time::sleep(Duration::from_millis(250)).await;
     drop(input);
     let samples = samples.lock().unwrap();
@@ -152,6 +154,7 @@ async fn authenticated_peer() {
         .await
         .unwrap();
     assert!(direct && peer.local_addr().ip().is_loopback());
+    eprintln!("PEER_TEST=connected");
     let mut trust = trusted_devices::client::Session::new(
         &session.lc.read().unwrap(),
         peer.is_secured(),
@@ -169,6 +172,7 @@ async fn authenticated_peer() {
                         .await
                 );
                 sent_login = true;
+                eprintln!("PEER_TEST=login");
             }
             Packet::LoginResponse(response) => {
                 assert!(sent_login);
@@ -180,6 +184,7 @@ async fn authenticated_peer() {
             _ => {}
         }
     };
+    eprintln!("PEER_TEST=accepted");
     let additions: serde_json::Value = serde_json::from_str(&info.platform_additions).unwrap();
     if mode == "legacy" {
         assert_eq!(info.version, "1.4.6");
@@ -202,6 +207,7 @@ async fn authenticated_peer() {
     } else {
         assert_eq!(info.version, crate::VERSION);
         assert_eq!(additions.get(CAPABILITY).and_then(|v| v.as_u64()), Some(1));
+        eprintln!("PEER_TEST=capable");
         let id = 17;
         peer.send(&message(id, Union::Start(true))).await.unwrap();
         match (mode.as_str(), microphone_reply(&mut peer, id).await) {
