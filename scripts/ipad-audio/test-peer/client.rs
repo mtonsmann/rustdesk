@@ -126,6 +126,12 @@ async fn authenticated_peer() {
     assert!(crate::common::global_init());
     crate::common::load_custom_client();
     assert!(Config::file().starts_with(env::var("RUNNER_TEMP").unwrap()));
+    // The test client starts with an empty profile. A hardware-derived ID is
+    // at most 29 bits. Fresh audio hosts use RustDesk's independent ID range.
+    let initial = Config::get_id();
+    assert!((1_000_000_000..2_000_000_000).contains(&initial.parse::<u32>().unwrap()));
+    crate::common::load_custom_client();
+    assert!(Config::get_id() == initial);
     let mode = env::var("RUSTDESK_PEER_TEST").unwrap();
     let port: u16 = env::var("RUSTDESK_PEER_PORT").unwrap().parse().unwrap();
     let address = format!("127.0.0.1:{port}");

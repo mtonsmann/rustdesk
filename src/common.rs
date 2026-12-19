@@ -2521,6 +2521,13 @@ pub fn load_custom_client() {
     #[cfg(target_os = "macos")]
     if crate::forwarded_microphone::host_build() {
         *config::APP_NAME.write().unwrap() = "RustDeskAudio".into();
+        // RustDesk normally derives the first ID from the network adapter.
+        // Both apps would try to register the same ID with different keys.
+        match Config::file().try_exists() {
+            Ok(false) => Config::update_id(),
+            Ok(true) => {}
+            Err(error) => log::warn!("Cannot check the audio host configuration: {error}"),
+        }
     }
     // Match the registered rustdesk-audio:// scheme. The fork is updated
     // through Apple distribution, never the stock RustDesk update service.
