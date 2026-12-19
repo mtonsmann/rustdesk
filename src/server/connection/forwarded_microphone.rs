@@ -9,13 +9,14 @@ use base::{
 };
 use hbb_common::{
     config::Config,
-    tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard},
+    tokio::sync::{Semaphore, SemaphorePermit},
 };
 use std::time::{Duration, Instant};
 
 // BlackHole is the machine's default input. A concurrent voice call would
 // redirect that same input into another session instead of system sound.
-static ROUTE: RwLock<()> = RwLock::const_new(());
+const ALL: u32 = u16::MAX as u32;
+static ROUTE: Semaphore = Semaphore::const_new(ALL as usize);
 
 pub(super) fn supported() -> bool {
     cfg!(feature = "screencapturekit") && option_env!("RUSTDESK_AUDIO_EXCLUDES_SELF") == Some("1")
@@ -24,13 +25,13 @@ pub(super) fn supported() -> bool {
 #[derive(Default)]
 pub(super) struct Host {
     session: Option<Session>,
-    voice: Option<RwLockReadGuard<'static, ()>>,
+    voice: Option<SemaphorePermit<'static>>,
 }
 
 struct Session {
     id: i64,
     sink: MicrophoneSink,
-    _exclusive: RwLockWriteGuard<'static, ()>,
+    _exclusive: SemaphorePermit<'static>,
     deadline: Instant,
 }
 
@@ -40,7 +41,7 @@ impl Host {
             return accepted;
         }
         if accepted {
-            self.voice = ROUTE.try_read().ok();
+            self.voice = ROUTE.try_acquire().ok();
             self.voice.is_some()
         } else {
             self.voice = None;
@@ -75,7 +76,7 @@ impl Connection<'_> {
             return Err("System audio capture is unavailable on this Mac.".into());
         }
         let lease = ROUTE
-            .try_write()
+            .try_acquire_many(ALL)
             .map_err(|_| "Another session is using the Mac microphone.")?;
         let sink = MicrophoneSink::open().await?;
         self.microphone_permission()?;
@@ -155,13 +156,13 @@ mod tests {
 
     #[test]
     fn a_virtual_microphone_cannot_overlap_a_call_or_another_sender() {
-        let first = ROUTE.try_write().unwrap();
-        assert!(ROUTE.try_write().is_err());
-        assert!(ROUTE.try_read().is_err());
+        let first = ROUTE.try_acquire_many(ALL).unwrap();
+        assert!(ROUTE.try_acquire_many(ALL).is_err());
+        assert!(ROUTE.try_acquire().is_err());
         drop(first);
-        let voice = ROUTE.try_read().unwrap();
-        assert!(ROUTE.try_write().is_err());
+        let voice = ROUTE.try_acquire().unwrap();
+        assert!(ROUTE.try_acquire_many(ALL).is_err());
         drop(voice);
-        assert!(ROUTE.try_write().is_ok());
+        assert!(ROUTE.try_acquire_many(ALL).is_ok());
     }
 }
