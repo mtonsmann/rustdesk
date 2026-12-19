@@ -1002,6 +1002,18 @@ message PortForwardChannel {
   }
 }
 
+// Advertised by the host as platform_additions.forwarded_microphone = 1.
+// This is independent of the voice-call audio stream and cannot change its format.
+message ForwardedMicrophone {
+  int64 request_id = 1;
+  oneof union {
+    bool start = 2;  // controller -> host
+    bool ready = 3;  // host -> controller after the virtual device starts
+    bytes opus = 4;  // one 20 ms frame, 48 kHz mono
+    string stop = 5; // either direction, empty on a normal stop
+  }
+}
+
 message Message {
   oneof union {
     SignedId signed_id = 3;
@@ -1037,5 +1049,6 @@ message Message {
     PortForwardChannel port_forward_channel = 33;
     // Auto Login: the peer types the password only if it is at its logon or lock screen.
     OSLogin os_login = 34;
+    ForwardedMicrophone forwarded_microphone = 41001;
   }
 }

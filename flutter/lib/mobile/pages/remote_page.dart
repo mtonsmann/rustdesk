@@ -7,6 +7,7 @@ import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse.dart';
 import 'package:flutter_hbb/mobile/widgets/floating_mouse_widgets.dart';
+import 'package:flutter_hbb/mobile/widgets/forwarded_microphone.dart';
 import 'package:flutter_hbb/mobile/widgets/gesture_help.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart';
@@ -227,6 +228,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else if (isIOS &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        gFFI.ffiModel.forwardedMicrophone.value != ForwardedMicState.off) {
+      unawaited(gFFI.ffiModel.setForwardedMicrophone(false));
     }
   }
 
@@ -589,7 +595,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Widget getRawPointerAndKeyBody(Widget child) {
     final ffiModel = Provider.of<FfiModel>(context);
-    return RawPointerMouseRegion(
+    final remote = RawPointerMouseRegion(
       cursor: ffiModel.keyboard ? SystemMouseCursors.none : MouseCursor.defer,
       inputModel: inputModel,
       // Disable RawKeyFocusScope before the connecting is established.
@@ -601,10 +607,27 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               child: child)
           : child,
     );
+    if (!ffiModel.canForwardMicrophone) return remote;
+    // Tapping Stop must never click the remote desktop, even with a trackpad.
+    return Stack(fit: StackFit.expand, children: [
+      remote,
+      SafeArea(
+        minimum: const EdgeInsets.all(8),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ForwardedMicrophoneButton(model: ffiModel, overlay: true),
+        ),
+      ),
+    ]);
   }
 
   Widget getBottomAppBar() {
     final ffiModel = Provider.of<FfiModel>(context);
+    // Narrow windows keep the same action in More.
+    final showMic = ffiModel.canForwardMicrophone &&
+        MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal >=
+            480;
     return BottomAppBar(
       elevation: 10,
       color: MyTheme.accent,
@@ -685,6 +708,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   ))
                         ]) +
                   [
+                    if (showMic)
+                      ForwardedMicrophoneButton(model: ffiModel),
                     IconButton(
                       color: Colors.white,
                       icon: Icon(Icons.more_vert),
@@ -802,6 +827,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   List<TTextMenu> _getMobileActionMenus() {
+    final model = gFFI.ffiModel;
+    if (model.canForwardMicrophone) {
+      final state = model.forwardedMicrophone.value;
+      return [
+        TTextMenu(
+          child: Text(translate(state.action)),
+          onPressed: () =>
+              model.setForwardedMicrophone(state == ForwardedMicState.off),
+        ),
+      ];
+    }
     if (gFFI.ffiModel.pi.platform != kPeerPlatformAndroid ||
         !gFFI.ffiModel.keyboard) {
       return [];

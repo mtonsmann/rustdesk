@@ -797,7 +797,17 @@ class _GeneralState extends State<_General> {
           setState(() {});
         },
       ).marginOnly(left: _kContentHMargin);
-      return _Card(title: 'Audio Input Device', children: [child]);
+      return _Card(title: 'Audio Input Device', children: [
+        child,
+        if (isMacOS &&
+            !bind.isDisableSettings() &&
+            bind.mainAudioSupportLoopback()) ...[
+          _OptionCheckBox(context, 'Allow remote microphone input',
+              'allow-forwarded-microphone'),
+          Text(translate('forwarded-microphone-tip'))
+              .marginOnly(left: _kContentHSubMargin),
+        ],
+      ]);
     }
 
     return AudioInput(builder: builder, isCm: false, isVoiceCall: false);

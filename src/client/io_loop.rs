@@ -71,6 +71,9 @@ use std::{
     },
 };
 
+#[cfg(target_os = "ios")]
+mod forwarded_microphone;
+
 pub struct Remote<T: InvokeUiSession> {
     handler: Session<T>,
     audio_sender: MediaSender,
@@ -78,6 +81,8 @@ pub struct Remote<T: InvokeUiSession> {
     sender: mpsc::UnboundedSender<Data>,
     // Stop sending local audio to remote client.
     stop_voice_call_sender: Option<std::sync::mpsc::Sender<()>>,
+    #[cfg(target_os = "ios")]
+    microphone: Option<forwarded_microphone::Request>,
     voice_call_request_timestamp: Option<NonZeroI64>,
     read_jobs: Vec<fs::TransferJob>,
     write_jobs: Vec<fs::TransferJob>,
@@ -108,6 +113,8 @@ pub struct Remote<T: InvokeUiSession> {
 
 #[derive(Default)]
 struct ParsedPeerInfo {
+    #[cfg(target_os = "ios")]
+    forwarded_microphone: bool,
     platform: String,
     is_installed: bool,
     idd_impl: String,
@@ -148,6 +155,8 @@ impl<T: InvokeUiSession> Remote<T> {
             data_count: Arc::new(AtomicUsize::new(0)),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
+            #[cfg(target_os = "ios")]
+            microphone: None,
             voice_call_request_timestamp: None,
             elevation_requested: false,
             peer_info: Default::default(),
@@ -349,6 +358,8 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         _ = status_timer.tick() => {
+                            #[cfg(target_os = "ios")]
+                            self.check_microphone(&mut peer).await;
                             if self.handler.is_restarting_remote_device()
                                 && last_recv_time.elapsed() >= RESTART_REMOTE_DEVICE_NO_DATA_TIMEOUT
                             {
@@ -426,6 +437,8 @@ impl<T: InvokeUiSession> Remote<T> {
                     }
                 }
                 log::debug!("Exit io_loop of id={}", self.handler.get_id());
+                #[cfg(target_os = "ios")]
+                self.clear_microphone("");
                 // Stop client audio server.
                 if let Some(s) = self.stop_voice_call_sender.take() {
                     s.send(()).ok();
@@ -762,6 +775,8 @@ impl<T: InvokeUiSession> Remote<T> {
     async fn handle_msg_from_ui(&mut self, data: Data, peer: &mut Stream) -> bool {
         match data {
             Data::Close => {
+                #[cfg(target_os = "ios")]
+                self.clear_microphone("");
                 self.send_close_reason(peer, "").await;
                 if peer.is_webrtc() {
                     // Reconnect starts the next round without waiting for this one, and that
@@ -1367,6 +1382,10 @@ impl<T: InvokeUiSession> Remote<T> {
                 allow_err!(peer.send(&msg).await);
                 self.elevation_requested = true;
             }
+            #[cfg(target_os = "ios")]
+            Data::ForwardMicrophone(enabled) => self.request_microphone(peer, enabled).await,
+            #[cfg(target_os = "ios")]
+            Data::MicrophoneInput(id, error) => return self.microphone_input(peer, id, error).await,
             Data::NewVoiceCall => {
                 let msg = new_voice_call_request(true);
                 // Save the voice call request timestamp for the further validation.
@@ -2564,6 +2583,10 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.handler
                         .msgbox(&msgbox.msgtype, &msgbox.title, &msgbox.text, &link);
                 }
+                #[cfg(target_os = "ios")]
+                Some(message::Union::ForwardedMicrophone(packet)) => {
+                    self.microphone_reply(peer, packet).await;
+                }
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
                         // TODO: maybe we will do a voice call from the peer in the future.
@@ -2630,6 +2653,12 @@ impl<T: InvokeUiSession> Remote<T> {
         if let Ok(platform_additions) =
             serde_json::from_str::<HashMap<String, serde_json::Value>>(&pi.platform_additions)
         {
+            #[cfg(target_os = "ios")]
+            {
+                self.peer_info.forwarded_microphone = platform_additions
+                    .get(crate::forwarded_microphone::CAPABILITY)
+                    .and_then(|v| v.as_u64()) == Some(1);
+            }
             self.peer_info.is_installed = platform_additions
                 .get("is_installed")
                 .map(|v| v.as_bool())

@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Omogući Unicode unos"),
         ("unicode-input-tip", "Hvatanje Unicode teksta koji šalju alati kao što je KeePassXC Auto-Type. Zahteva izvor unosa 1."),
         ("Remote terminal access requires an active desktop session", "Za udaljeni pristup terminalu potrebna je aktivna sesija radne površine"),
+        ("Allow remote microphone input", ""),
+        ("forwarded-microphone-tip", ""),
+        ("Share microphone with Mac", ""),
+        ("Cancel mic sharing", ""),
+        ("Stop sharing mic", ""),
+        ("forwarded-microphone-vpn-tip", ""),
     ].iter().cloned().collect();
 }

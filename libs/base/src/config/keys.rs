@@ -45,6 +45,7 @@ pub const OPTION_ENABLE_CAMERA: &str = "enable-camera";
 pub const OPTION_ENABLE_TERMINAL: &str = "enable-terminal";
 pub const OPTION_TERMINAL_PERSISTENT: &str = "terminal-persistent";
 pub const OPTION_ENABLE_AUDIO: &str = "enable-audio";
+pub const OPTION_ALLOW_FORWARDED_MICROPHONE: &str = "allow-forwarded-microphone";
 pub const OPTION_ENABLE_TUNNEL: &str = "enable-tunnel";
 pub const OPTION_ENABLE_REMOTE_RESTART: &str = "enable-remote-restart";
 pub const OPTION_ENABLE_RECORD_SESSION: &str = "enable-record-session";
@@ -298,6 +299,7 @@ pub const KEYS_LOCAL_SETTINGS: &[&str] = &[
 ];
 // DEFAULT_SETTINGS, OVERWRITE_SETTINGS
 pub const KEYS_SETTINGS: &[&str] = &[
+    OPTION_ALLOW_FORWARDED_MICROPHONE,
     OPTION_ACCESS_MODE,
     OPTION_ENABLE_KEYBOARD,
     OPTION_ENABLE_CLIPBOARD,

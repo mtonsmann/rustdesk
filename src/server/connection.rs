@@ -382,6 +382,9 @@ impl TerminalUserToken {
         }
     }
 }
+#[cfg(target_os = "macos")]
+mod forwarded_microphone;
+
 pub struct Connection<'a> {
     inner: ConnInner,
     display_idx: usize,
@@ -459,6 +462,8 @@ pub struct Connection<'a> {
     from_switch: bool,
     voice_call_request_timestamp: Option<NonZeroI64>,
     voice_calling: bool,
+    #[cfg(target_os = "macos")]
+    microphone: forwarded_microphone::Host,
     options_in_login: Option<OptionMessage>,
     #[cfg(not(any(target_os = "ios")))]
     pressed_modifiers: HashSet<rdev::Key>,
@@ -691,6 +696,8 @@ impl Connection<'_> {
             audio_sender: None,
             voice_call_request_timestamp: None,
             voice_calling: false,
+            #[cfg(target_os = "macos")]
+            microphone: Default::default(),
             options_in_login: None,
             #[cfg(not(any(target_os = "ios")))]
             pressed_modifiers: Default::default(),
@@ -1263,6 +1270,8 @@ impl Connection<'_> {
                     }
                 }
                 _ = second_timer.tick() => {
+                    #[cfg(target_os = "macos")]
+                    conn.check_microphone().await;
                     #[cfg(windows)]
                     conn.portable_check();
                     #[cfg(windows)]
@@ -2110,6 +2119,9 @@ impl Connection<'_> {
         }
         #[cfg(target_os = "macos")]
         {
+            if self.is_authed_remote_conn() && forwarded_microphone::supported() {
+                platform_additions.insert(crate::forwarded_microphone::CAPABILITY.into(), json!(1));
+            }
             platform_additions.insert(
                 "supported_privacy_mode_impl".into(),
                 json!(privacy_mode::get_supported_privacy_mode_impl()),
@@ -4260,6 +4272,10 @@ impl Connection<'_> {
                     }
                     _ => {}
                 },
+                #[cfg(target_os = "macos")]
+                Some(message::Union::ForwardedMicrophone(packet)) => {
+                    self.handle_microphone(packet).await;
+                }
                 Some(message::Union::AudioFrame(frame)) => {
                     if !self.disable_audio {
                         if let Some(sender) = &self.audio_sender {
@@ -5072,6 +5088,8 @@ impl Connection<'_> {
 
     pub async fn handle_voice_call(&mut self, accepted: bool) {
         if let Some(ts) = self.voice_call_request_timestamp.take() {
+            #[cfg(target_os = "macos")]
+            let accepted = self.microphone.voice_call(accepted);
             let msg = new_voice_call_response(ts.get(), accepted);
             if accepted {
                 crate::audio_service::set_voice_call_input_device(
@@ -5100,6 +5118,8 @@ impl Connection<'_> {
 
     pub async fn close_voice_call(&mut self) {
         crate::audio_service::set_voice_call_input_device(None, true);
+        #[cfg(target_os = "macos")]
+        self.microphone.voice_call(false);
         // Notify the connection manager that the voice call has been closed.
         self.send_to_cm(Data::CloseVoiceCall("".to_owned()));
         self.voice_calling = false;
@@ -5567,6 +5587,10 @@ impl Connection<'_> {
             return;
         }
         self.closed = true;
+        #[cfg(target_os = "macos")]
+        {
+            self.microphone = Default::default();
+        }
         #[cfg(windows)]
         self.privacy_preparation.take();
         // If voice A,B -> C, and A,B has voice call

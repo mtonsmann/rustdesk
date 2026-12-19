@@ -103,6 +103,8 @@ mod audio_playback_recovery;
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
 pub mod file_trait;
+#[cfg(target_os = "macos")]
+pub(crate) mod forwarded_microphone;
 pub mod helper;
 pub mod io_loop;
 pub mod screenshot;
@@ -5086,6 +5088,10 @@ pub enum Data {
     RecordScreen(bool),
     ElevateDirect,
     ElevateWithLogon(String, String),
+    #[cfg(target_os = "ios")]
+    ForwardMicrophone(bool),
+    #[cfg(target_os = "ios")]
+    MicrophoneInput(i64, Option<String>),
     NewVoiceCall,
     CloseVoiceCall,
     ContinueInsecureConnection,

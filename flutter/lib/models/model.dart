@@ -104,6 +104,15 @@ class CachedPeerData {
   }
 }
 
+enum ForwardedMicState {
+  off('Share microphone with Mac'),
+  pending('Cancel mic sharing'),
+  active('Stop sharing mic');
+
+  const ForwardedMicState(this.action);
+  final String action;
+}
+
 class FfiModel with ChangeNotifier {
   CachedPeerData cachedPeerData = CachedPeerData();
   PeerInfo _pi = PeerInfo();
@@ -132,6 +141,7 @@ class FfiModel with ChangeNotifier {
   RxBool waitForImageDialogShow = true.obs;
   Timer? waitForImageTimer;
   RxBool waitForFirstImage = true.obs;
+  final forwardedMicrophone = ForwardedMicState.off.obs;
   bool isRefreshing = false;
 
   Timer? timerScreenshot;
@@ -247,7 +257,53 @@ class FfiModel with ChangeNotifier {
 
   bool get keyboard => _permissions['keyboard'] != false;
 
+  bool get canForwardMicrophone =>
+      isIOS &&
+      (secure == true || direct == true) &&
+      parent.target?.connType == ConnType.defaultConn &&
+      _pi.platform == kPeerPlatformMacOS &&
+      _pi.platformAdditions['forwarded_microphone'] == 1;
+
+  Future<void> setForwardedMicrophone(bool enabled) async {
+    if (enabled && secure != true) {
+      final session = parent.target;
+      if (session == null || session.closed || direct != true) return;
+      final peer = session.id;
+      // Mobile reuses its session ID. The peer's capabilities belong to this
+      // connection only, even when reconnecting to the same address.
+      final capabilities = _pi.platformAdditions;
+      final confirmed = await session.dialogManager.show<bool>(
+        (_, close, __) => CustomAlertDialog(
+          title: Text(translate(ForwardedMicState.off.action)),
+          content: Text(
+              '${translate('forwarded-microphone-vpn-tip')}\n\n$peer'),
+          actions: [
+            dialogButton('Cancel', onPressed: close, isOutline: true),
+            dialogButton('Continue', onPressed: () => close(true)),
+          ],
+          onCancel: close,
+        ),
+        backDismiss: true,
+      );
+      if (confirmed != true ||
+          session.closed ||
+          session.id != peer ||
+          direct != true ||
+          secure != false ||
+          !identical(capabilities, _pi.platformAdditions) ||
+          capabilities['forwarded_microphone'] != 1) {
+        return;
+      }
+    }
+    await bind.sessionToggleOption(
+        sessionId: sessionId,
+        value: enabled
+            ? 'start-forwarded-microphone'
+            : 'stop-forwarded-microphone');
+  }
+
   clear() {
+    forwardedMicrophone.value = ForwardedMicState.off;
     _pi = PeerInfo();
     lastUserDisplay = null;
     _cancelPendingMonitorRestore();
@@ -346,6 +402,10 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'sync_platform_additions') {
         handlePlatformAdditions(evt, sessionId, peerId);
       } else if (name == 'connection_ready') {
+        if (isIOS) {
+          forwardedMicrophone.value = ForwardedMicState.off;
+          _pi.platformAdditions.remove('forwarded_microphone');
+        }
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');
         resetRestartReconnectState();
@@ -415,6 +475,17 @@ class FfiModel with ChangeNotifier {
       } else if (name == 'on_url_scheme_received') {
         // currently comes from "_url" ipc of mac and dbus of linux
         onUrlSchemeReceived(evt);
+      } else if (name == 'forwarded_microphone') {
+        forwardedMicrophone.value = switch (evt['state']) {
+          'pending' => ForwardedMicState.pending,
+          'active' => ForwardedMicState.active,
+          _ => ForwardedMicState.off,
+        };
+        if (evt['state'] == 'error') {
+          final error = evt['error'] as String? ?? '';
+          showToast(error.isEmpty ? translate('Failed') : error,
+              timeout: const Duration(seconds: 6));
+        }
       } else if (name == 'on_voice_call_waiting') {
         // Waiting for the response from the peer.
         parent.target?.chatModel.onVoiceCallWaiting();

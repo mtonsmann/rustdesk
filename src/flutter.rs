@@ -1088,6 +1088,11 @@ impl InvokeUiSession for FlutterHandler {
         );
     }
 
+    #[cfg(target_os = "ios")]
+    fn on_forwarded_microphone(&self, state: &str, error: &str) {
+        self.push_event("forwarded_microphone", &[("state", state), ("error", error)], &[]);
+    }
+
     fn on_voice_call_started(&self) {
         self.push_event::<&str>("on_voice_call_started", &[], &[]);
     }

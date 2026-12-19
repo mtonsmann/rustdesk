@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Įgalinti Unicode įvestį"),
         ("unicode-input-tip", "Perimti Unicode tekstą, kurį siunčia tokie įrankiai kaip KeePassXC Auto-Type. Reikalingas įvesties šaltinis 1."),
         ("Remote terminal access requires an active desktop session", "Nuotolinei prieigai prie terminalo reikia aktyvaus darbalaukio seanso"),
+        ("Allow remote microphone input", ""),
+        ("forwarded-microphone-tip", ""),
+        ("Share microphone with Mac", ""),
+        ("Cancel mic sharing", ""),
+        ("Stop sharing mic", ""),
+        ("forwarded-microphone-vpn-tip", ""),
     ].iter().cloned().collect();
 }

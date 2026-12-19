@@ -834,5 +834,11 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Enable Unicode input", "Unicode-bevitel engedélyezése"),
         ("unicode-input-tip", "Az olyan eszközök által küldött Unicode-szöveg rögzítése, mint a KeePassXC Auto-Type. Az 1. bemeneti forrást igényli."),
         ("Remote terminal access requires an active desktop session", "A terminál távoli eléréséhez aktív asztali munkamenet szükséges"),
+        ("Allow remote microphone input", ""),
+        ("forwarded-microphone-tip", ""),
+        ("Share microphone with Mac", ""),
+        ("Cancel mic sharing", ""),
+        ("Stop sharing mic", ""),
+        ("forwarded-microphone-vpn-tip", ""),
     ].iter().cloned().collect();
 }
