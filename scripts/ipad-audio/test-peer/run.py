@@ -104,13 +104,23 @@ def launch(path, command, **extra):
     try:
         yield proc
     finally:
-        # Each child group belongs solely to this case, including RustDesk's CM.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
+        def signal_group(sig):
+            # The --connect helper normally exits before the GUI logs in.
+            # macOS can report EPERM for an exited, unreaped child.
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, sig)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    if proc.poll() is None:
+                        raise
+
+        signal_group(signal.SIGTERM)
         try:
             proc.wait(timeout=4)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            signal_group(signal.SIGKILL)
             proc.wait()
 
 

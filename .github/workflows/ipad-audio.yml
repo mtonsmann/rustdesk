@@ -52,6 +52,10 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           scripts/ipad-audio/ci-audio.sh
+          # The runner's output-only Apple device makes Simulator also render
+          # into its duplex mic device. Keep playback on a separate duplex device.
+          SwitchAudioSource -t output -s 'Null Audio Device'
+          test "$(SwitchAudioSource -c -t output)" = 'Null Audio Device'
           device=$(xcrun simctl create 'RustDesk microphone' 'iPad Pro (12.9-inch) (5th generation)')
           trap 'xcrun simctl delete "$device"' EXIT
           bash scripts/ipad-audio/test-capture/run.sh "$device"
