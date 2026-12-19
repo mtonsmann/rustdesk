@@ -79,7 +79,8 @@ jobs:
       - name: Prepare compiler dependencies
         if: matrix.target != 'widgets' && matrix.target != 'capture'
         run: |
-          brew install nasm yasm autoconf automake libtool pkg-config
+          brew install nasm yasm autoconf autoconf-archive automake libtool pkg-config
+          echo "$(brew --prefix libtool)/libexec/gnubin" >> "$GITHUB_PATH"
           xcodebuild -version
           df -h .
       - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
