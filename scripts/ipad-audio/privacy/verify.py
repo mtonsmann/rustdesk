@@ -1,4 +1,4 @@
-"""Check minimum OS versions and privacy manifests before signing the iOS app."""
+"""Check the device archive, microphone bindings and privacy manifests before signing."""
 
 from pathlib import Path
 import plistlib
@@ -38,6 +38,8 @@ def verify_minimum_os(bundle):
     except (OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Cannot inspect {executable}: {error}")
     versions = set(re.findall(r"^\s*minos\s+([\d.]+)", output, re.MULTILINE))
+    if set(re.findall(r"^\s*platform\s+(\S+)", output, re.MULTILINE)) != {"IOS"}:
+        sys.exit(f"Expected a physical iOS binary in {bundle.name}")
     if versions != {declared}:
         sys.exit(f"{bundle.name} declares MinimumOSVersion {declared}, "
                  f"but Mach-O minos is {', '.join(sorted(versions)) or 'missing'}")
@@ -45,6 +47,21 @@ def verify_minimum_os(bundle):
 
 
 def verify(app):
+    info = read_plist(app / "Info.plist")
+    if 2 not in info.get("UIDeviceFamily", []) or not info.get("NSMicrophoneUsageDescription"):
+        sys.exit("Missing iPad support or the microphone permission description")
+    try:
+        exported = subprocess.check_output(
+            ["xcrun", "nm", "-gU", str(app / info["CFBundleExecutable"])], text=True
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Cannot inspect the microphone bindings: {error}")
+    required = {"_rd_ipad_mic_start", "_rd_ipad_mic_stop", "_rd_ipad_mic_pcm",
+                "_rd_ipad_mic_failure", "_wire_session_toggle_option"}
+    missing = required.difference(exported.split())
+    if missing:
+        sys.exit(f"Missing microphone bindings: {', '.join(sorted(missing))}")
+    print("Verified iPad support, permission description and microphone bindings")
     verify_minimum_os(app)
     # Flutter 3.24.5 compiles App.framework for iOS 12 independently of Runner.
     # https://github.com/flutter/flutter/pull/178253
