@@ -800,6 +800,7 @@ class _GeneralState extends State<_General> {
       return _Card(title: 'Audio Input Device', children: [
         child,
         if (isMacOS &&
+            appName == 'RustDeskAudio' &&
             !bind.isDisableSettings() &&
             bind.mainAudioSupportLoopback()) ...[
           _OptionCheckBox(context, 'Allow remote microphone input',
