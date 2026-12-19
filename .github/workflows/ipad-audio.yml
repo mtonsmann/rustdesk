@@ -70,6 +70,7 @@ jobs:
             sed -i 's/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = 12.3;/' flutter/macos/Runner.xcodeproj/project.pbxproj
           else
             git -C "$FLUTTER_ROOT" apply "$PWD/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+            git apply scripts/ipad-audio/privacy/dependencies.patch
           fi
           (cd flutter && flutter pub get --enforce-lockfile)
       - name: Test remote session controls
@@ -140,3 +141,8 @@ jobs:
           scripts/ipad-audio/mac.sh test
           scripts/ipad-audio/ci-audio.sh
           scripts/ipad-audio/mac.sh loopback
+      - name: Check authenticated peers and older Mac compatibility
+        if: matrix.target == 'mac'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/ipad-audio/test-peer/run.py

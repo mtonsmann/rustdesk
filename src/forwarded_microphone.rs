@@ -4,6 +4,10 @@ use std::net::{IpAddr, SocketAddr};
 
 pub(crate) const CAPABILITY: &str = "forwarded_microphone";
 
+#[cfg(all(test, target_os = "macos", feature = "flutter"))]
+#[path = "../scripts/ipad-audio/test-peer/client.rs"]
+mod peer_tests;
+
 #[cfg(target_os = "macos")]
 pub(crate) fn host_build() -> bool {
     cfg!(feature = "screencapturekit") && option_env!("RUSTDESK_AUDIO_EXCLUDES_SELF") == Some("1")
