@@ -20,6 +20,9 @@ cat >> "$deps/triplets/arm64-ios.cmake" <<'EOF'
 
 set(VCPKG_OSX_DEPLOYMENT_TARGET "15.0")
 set(VCPKG_BUILD_TYPE release)
+# Match libsodium's Apple simulator build. Identical --host and --build
+# make Autoconf try to execute an iOS binary on the macOS runner.
+set(VCPKG_MAKE_BUILD_TRIPLET "--host=aarch64-apple-darwin23")
 EOF
 # No device-only FFmpeg/hwcodec in the simulator.
 echo '{"dependencies":["aom","libvpx","libyuv","opus","libsodium"]}' > "$deps/vcpkg.json"
