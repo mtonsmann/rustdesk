@@ -26,9 +26,12 @@ with open(sys.argv[1], "wb") as output:
         MinimumOSVersion="15.0", UIDeviceFamily=[2], UILaunchScreen={},
         NSMicrophoneUsageDescription="Test microphone forwarding with a synthetic tone."), output)
 PY
-echo '#include <stdint.h>' > "$tmp/Callbacks.h"
-grep '^void rd_ipad_mic_' "$runner/Runner-Bridging-Header.h" >> "$tmp/Callbacks.h"
-echo 'int32_t start_playback(void); uint64_t playback_frames(void);' >> "$tmp/Callbacks.h"
+{
+  echo '#include <stdint.h>'
+  grep '^void rd_ipad_mic_' "$runner/Runner-Bridging-Header.h"
+  echo 'int32_t start_playback(void); uint64_t playback_frames(void);'
+  echo 'void mute_playback_tone(void);'
+} > "$tmp/Callbacks.h"
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -O2 -c Playback.c -o "$tmp/Playback.o"
 xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios15.0-simulator -parse-as-library \
   -import-objc-header "$tmp/Callbacks.h" "$runner/ForwardedMicrophone.swift" Capture.swift \
@@ -50,13 +53,15 @@ rm -f "$result"
 "$tmp/tone" "$uid" &
 tone=$!
 xcrun simctl launch "$device" "$bundle"
+echo "Host routes after launch: $(SwitchAudioSource -c -t input) → $(SwitchAudioSource -c -t output)"
 for _ in {1..30}; do
+  kill -0 "$tone" || { echo 'Host microphone source ended early' >&2; exit 1; }
   if [[ -s "$result" ]]; then
     cat "$result"
+    [[ $(SwitchAudioSource -c -t input) == 'BlackHole 2ch' && $(SwitchAudioSource -c -t output) == "$output" ]]
     grep -q '^PASS' "$result"
     exit 0
   fi
-  kill -0 "$tone"
   sleep 1
 done
 echo 'Timed out waiting for the iPad microphone test.' >&2

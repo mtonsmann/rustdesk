@@ -1,7 +1,13 @@
 import AVFoundation
 
 private func signal(_ rate: Int, _ channels: Int, _ frames: Int) -> AVAudioPCMBuffer {
-  let format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: UInt32(channels))!
+  let format: AVAudioFormat
+  if channels > 2 {
+    let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | UInt32(channels))!
+    format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channelLayout: layout)
+  } else {
+    format = AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: UInt32(channels))!
+  }
   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(frames))!
   buffer.frameLength = buffer.frameCapacity
   for i in 0..<frames {
@@ -18,8 +24,14 @@ private func rd_ipad_mic_pcm(_ id: Int64, _ samples: UnsafePointer<Float>, _ cou
 }
 
 if CommandLine.arguments.count == 1 {
-  for (rate, channels) in [(8_000, 1), (16_000, 1), (44_100, 2), (48_000, 1), (96_000, 2)] {
+  for (rate, channels) in [(8_000, 1), (16_000, 1), (44_100, 2), (48_000, 1), (48_000, 9), (96_000, 2)] {
     let input = signal(rate, channels, rate / 10)
+    // Voice processing can expose playback references after the microphone.
+    for c in 1..<channels {
+      for i in 0..<Int(input.frameLength) {
+        input.floatChannelData![c][i] = Float(0.5 * sin(2 * .pi * 1_200 * Double(i) / Double(rate)))
+      }
+    }
     let tap = microphoneTap(input.format, requestID: 42) { fatalError("Conversion failed") }!
     output.removeAll()
     for i in 0..<10 {
@@ -31,7 +43,7 @@ if CommandLine.arguments.count == 1 {
     let cycles = zip(trimmed, trimmed.dropFirst()).filter { $0.0 <= 0 && $0.1 > 0 }.count
     let frequency = Double(cycles) * 48_000 / Double(trimmed.count)
     let rms = sqrt(output.reduce(0.0) { $0 + Double($1 * $1) } / Double(output.count))
-    precondition(abs(frequency - 660) <= 2 && rms > 0.1 && rms < 0.3)
+    precondition(abs(frequency - 660) <= 2 && rms > 0.16 && rms < 0.19)
     print("PASS \(rate) Hz × \(channels) → \(output.count) mono samples, \(frequency) Hz, RMS \(rms)")
   }
 } else {
@@ -45,5 +57,7 @@ if CommandLine.arguments.count == 1 {
   player.currentDevice = uid
   player.numberOfLoops = -1
   precondition(player.currentDevice == uid && player.play())
-  withExtendedLifetime(player) { RunLoop.current.run(until: Date().addingTimeInterval(45)) }
+  // A cold simulator launch can take nearly a minute. The shell stops this
+  // helper as soon as the probe finishes.
+  withExtendedLifetime(player) { RunLoop.current.run(until: Date().addingTimeInterval(300)) }
 }

@@ -153,7 +153,9 @@ private func microphoneTap(_ format: AVAudioFormat, requestID: Int64,
   guard format.sampleRate > 0, format.channelCount > 0,
         let mono = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1),
         let converter = AVAudioConverter(from: format, to: mono) else { return nil }
-  converter.downmix = true
+  // Voice processing can expose echo-reference channels after the mic.
+  // Mixing them down would send remote playback back to the Mac.
+  converter.channelMap = [0]
   converter.primeMethod = .none
   var outputBuffer: AVAudioPCMBuffer?
   var remainder = 0.0
