@@ -157,3 +157,10 @@
 +PODFILE CHECKSUM: e47e2bb6a3e8c8d272f3beb4711186688c563095
 
  COCOAPODS: 1.15.2
+--- a/flutter/ios/Flutter/AppFrameworkInfo.plist
++++ b/flutter/ios/Flutter/AppFrameworkInfo.plist
+@@ -23,3 +23,3 @@
+   <key>MinimumOSVersion</key>
+-  <string>15.0</string>
++  <string>12.0</string>
+ </dict>
