@@ -176,6 +176,7 @@ fn play(
         )
         .context("Cannot open BlackHole 2ch. Check that Audio MIDI Setup uses 48 kHz")?;
     stream.play()?;
+    let mut priming = true;
     let mut checked = Instant::now();
     while active.load(Ordering::Acquire) {
         if status.ready.load(Ordering::Acquire) {
@@ -199,6 +200,11 @@ fn play(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => break,
         };
+        if priming {
+            // Allow 60 ms for uneven AVAudioEngine tap intervals before the first word.
+            pcm.append_pcm2(&[0.0; FRAME * 2 * 3]);
+            priming = false;
+        }
         pcm.append_pcm2(&decode(&mut decoder, &packet)?);
     }
     Ok(())
